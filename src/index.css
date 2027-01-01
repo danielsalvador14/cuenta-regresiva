@@ -18,38 +18,35 @@ body {
   @apply bg-slate-950 font-sans text-slate-200 antialiased;
 }
 
-/* Scrollbar discreta para el panel */
-.panel-scroll::-webkit-scrollbar {
-  width: 8px;
-}
-.panel-scroll::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 8px;
-}
-
-/* Destello al saltar a un ajuste desde el buscador del panel */
-@keyframes setting-flash {
-  0%,
-  60% {
-    background-color: rgb(245 158 11 / 0.16);
-    box-shadow: 0 0 0 6px rgb(245 158 11 / 0.16), 0 0 0 7px rgb(245 158 11 / 0.55);
-  }
-  100% {
-    background-color: transparent;
-    box-shadow: 0 0 0 6px transparent, 0 0 0 7px transparent;
+/* Cada número de la cuenta final entra con un golpe */
+@keyframes final-number {
+  from {
+    opacity: 0;
+    transform: scale(1.35);
   }
 }
-.setting-flash {
-  border-radius: 6px;
-  animation: setting-flash 1.8s ease-out;
+.final-number {
+  animation: final-number 0.25s ease-out;
 }
 
-input[type="range"] {
-  accent-color: #f59e0b;
+@keyframes confetti {
+  to {
+    transform: translateY(110vh) rotate(900deg);
+  }
+}
+.confetti {
+  position: absolute;
+  top: -5vh;
+  width: 10px;
+  height: 16px;
+  animation: confetti linear infinite;
 }
 
-/* Impide que la hoja herede estilos del tema oscuro de la app */
-.sheet,
-.sheet * {
-  -webkit-font-smoothing: antialiased;
+@media (prefers-reduced-motion: reduce) {
+  .final-number {
+    animation: none;
+  }
+  .confetti {
+    display: none;
+  }
 }

@@ -4,6 +4,14 @@ Las reglas comunes están en
 [core-ai](https://github.com/danielsalvador14/core-ai/tree/main/reglas) y se cargan desde el
 submódulo `.core-ai`. Aquí solo va lo que es exclusivo de este proyecto.
 
+## Tiempo y audio
+
+- El tiempo restante siempre se calcula con `Date.now()`; nunca se acumulan intervalos.
+- Los sonidos se programan por adelantado con Web Audio, no con temporizadores: así suenan a
+  tiempo aunque la pestaña esté oculta.
+- Cada voz de un número dura menos de 0.7 s para no encimarse con el siguiente.
+- No hay hojas para imprenta ni ajustes guardados: esas reglas de `react-vite.md` no aplican.
+
 ## Antes de abrir el merge request
 
-- [ ] La exportación PNG se probó si se tocó la hoja.
+- [ ] Se hizo una prueba completa con el botón **Probar**, con sonido.
