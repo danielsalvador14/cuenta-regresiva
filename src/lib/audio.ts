@@ -1,4 +1,5 @@
 import { FINAL_SECONDS } from './countdown';
+import { decryptPrivateVoice } from './privateVoice';
 
 const VOICE_URLS = import.meta.glob<string>('../assets/voces/*.mp3', { query: '?url', import: 'default', eager: true });
 
@@ -13,6 +14,8 @@ const MAX_DRIFT_MS = 150;
 export interface CountdownAudio {
   /** Programa, corrige o cancela el audio según el objetivo; se llama en cada tic. */
   sync: (target: number) => void;
+  /** Cambia a la voz privada; si falla, sigue la voz generada. */
+  usePrivateVoice: (passphrase: string) => Promise<void>;
 }
 
 interface Schedule {
@@ -43,7 +46,7 @@ function beep(ctx: AudioContext, output: AudioNode, at: number, freq: number, du
 export async function createCountdownAudio(): Promise<CountdownAudio> {
   const ctx = new AudioContext();
   await ctx.resume();
-  const voices = new Map<string, AudioBuffer>();
+  let voices = new Map<string, AudioBuffer>();
   await Promise.all(
     Object.entries(VOICE_URLS).map(async ([path, url]) => {
       const response = await fetch(url);
@@ -82,7 +85,18 @@ export async function createCountdownAudio(): Promise<CountdownAudio> {
   };
 
   let schedule: Schedule | null = null;
+  const cancel = () => {
+    schedule?.output.disconnect();
+    schedule = null;
+  };
   return {
+    async usePrivateVoice(passphrase) {
+      const decoded = new Map<string, AudioBuffer>();
+      for (const [name, file] of await decryptPrivateVoice(passphrase)) decoded.set(name, await ctx.decodeAudioData(file));
+      for (const name of voices.keys()) if (!decoded.has(name)) throw new Error(`Falta la voz privada ${name}`);
+      voices = decoded;
+      cancel(); // el siguiente sync reprograma con la voz nueva
+    },
     sync(target) {
       // El navegador puede pausar el audio (suspensión del equipo, llamada en el móvil).
       if (ctx.state !== 'running') {
@@ -92,8 +106,7 @@ export async function createCountdownAudio(): Promise<CountdownAudio> {
       const now = Date.now();
       const offset = now - ctx.currentTime * 1000;
       if (schedule && (schedule.target !== target || Math.abs(schedule.offset - offset) > MAX_DRIFT_MS)) {
-        schedule.output.disconnect();
-        schedule = null;
+        cancel();
       }
       if (!schedule && target > now && target - now <= LOOKAHEAD_MS) schedule = plan(target, offset);
     },
