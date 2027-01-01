@@ -1,20 +1,9 @@
-// Modelo de dominio de la aplicación.
-
-export type ExportDpi = 360 | 720;
-export type PagePresetId = 'carta' | 'oficio-mx' | 'custom';
-
-/** Hoja: medidas y margen en cm. */
-export interface Page {
-  preset: PagePresetId;
-  w: number;
-  h: number;
-  margin: number;
-}
-
-export interface Settings {
-  page: Page;
-  exportDpi: ExportDpi;
-  title: string;
-  pageBg: string;
-  textColor: string;
+/** Lo que falta hasta el objetivo, ya separado en unidades. */
+export interface Remaining {
+  /** Segundos que faltan, redondeados hacia arriba; 0 cuando ya llegó. */
+  totalSeconds: number;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
 }

@@ -18,17 +18,17 @@ editan aquí, sino en el repositorio `core-ai`.
 **Si un cambio altera este mapa, actualízalo en el mismo merge request.**
 
 ```
-App.tsx  ── estado: settings (Settings) y ancho del panel, ambos en localStorage
-  ├─ ControlPanel.tsx  (panel izquierdo; edita settings vía onSettings)
-  │    └─ PageSection     tamaño de hoja y margen
-  ├─ PanelResizer.tsx  (divisor)
-  └─ Sheet.tsx         (hoja a tamaño real en cm; es el nodo que se exporta)
+App.tsx  ── estado: hora actual, prueba en curso y sonido
+  ├─ lib/countdown.ts  (próximo Año Nuevo y tiempo restante; lógica pura)
+  ├─ lib/audio.ts      (alarma y voces; sync(target) se llama en cada tic)
+  ├─ Confetti.tsx      (festejo)
+  └─ ui.tsx            (Button)
 ```
 
-`geo = getGeometry(page, dpi)` (`lib/dimensions.ts`) da las medidas y los px de exportación.
+La prueba solo cambia `target`: recorre el mismo código que la cuenta de verdad.
 
 ### Recetas
 
-- **Nuevo ajuste**: tipo en `types.ts` → valor en `DEFAULT_SETTINGS` → validación en
-  `normalizeSettings` → control en `ControlPanel` → uso en `Sheet`.
-- **Nueva fuente**: importarla en `main.tsx` desde Fontsource; si no, no sale en el PNG.
+- **Cambiar la voz**: editar y ejecutar `scripts/generar-voces.sh`, o reemplazar los `.mp3` de
+  `src/assets/voces/` con los mismos nombres.
+- **Cambiar los segundos finales**: `FINAL_SECONDS` en `lib/countdown.ts` y una voz por número.

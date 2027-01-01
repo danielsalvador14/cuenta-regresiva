@@ -1,109 +1,135 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import ControlPanel from './components/ControlPanel';
-import PanelResizer from './components/PanelResizer';
-import Sheet from './components/Sheet';
-import { normalizeSettings } from './lib/config';
-import { getGeometry } from './lib/dimensions';
-import { exportSheetPng } from './lib/exportPng';
-import type { Settings } from './lib/types';
+import { useEffect, useRef, useState } from 'react';
+import { Play, Square, Volume2, VolumeX } from 'lucide-react';
+import Confetti from './components/Confetti';
+import { Button } from './components/ui';
+import { createCountdownAudio, type CountdownAudio } from './lib/audio';
+import { FINAL_SECONDS, getNewYear, getRemaining } from './lib/countdown';
 
-const STORAGE_KEY = 'cuenta-regresiva:v1';
-const PANEL_KEY = 'cuenta-regresiva:panelWidth';
-/** Ancho mínimo del panel izquierdo (px); el máximo es la mitad de la ventana. */
-const PANEL_MIN = 380;
+const TICK_MS = 50;
+/** La prueba empieza un poco antes de los 10 segundos y deja ver el festejo. */
+const TEST_LEAD_MS = 13_000;
+const TEST_CELEBRATION_MS = 10_000;
 
-/** Lee y parsea JSON de localStorage; null si no existe, no es JSON o no hay almacenamiento. */
-function readStorage(key: string): unknown {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
+type SoundState = 'off' | 'loading' | 'on' | 'error';
 
-function writeStorage(key: string, value: unknown): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* almacenamiento no disponible o cuota excedida */
-  }
-}
-
-function loadPanelWidth(): number {
-  const v = readStorage(PANEL_KEY);
-  return typeof v === 'number' && Number.isFinite(v) ? Math.max(PANEL_MIN, Math.round(v)) : PANEL_MIN;
-}
+const pad = (n: number) => String(n).padStart(2, '0');
 
 export default function App() {
-  const [settings, setSettings] = useState<Settings>(() => normalizeSettings(readStorage(STORAGE_KEY)));
-  const [panelWidth, setPanelWidth] = useState(loadPanelWidth);
-  const [windowW, setWindowW] = useState(() => window.innerWidth);
-  const [viewport, setViewport] = useState({ width: 800, height: 900 });
-  const [exporting, setExporting] = useState(false);
-  const [message, setMessage] = useState('');
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const viewportRef = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [testTarget, setTestTarget] = useState<number | null>(null);
+  const [sound, setSound] = useState<SoundState>('off');
+  const audioRef = useRef<CountdownAudio | null>(null);
 
-  useEffect(() => writeStorage(STORAGE_KEY, settings), [settings]);
-  useEffect(() => writeStorage(PANEL_KEY, panelWidth), [panelWidth]);
+  const newYear = getNewYear(now);
+  const testing = testTarget !== null && now < testTarget + TEST_CELEBRATION_MS;
+  const target = testing ? testTarget : newYear;
+  const remaining = getRemaining(target, now);
+  const celebrating = remaining.totalSeconds === 0;
+  const final = !celebrating && remaining.totalSeconds <= FINAL_SECONDS;
+  // Una prueba no debe pisar la cuenta de verdad.
+  const canTest = newYear <= now || newYear - now > TEST_LEAD_MS + TEST_CELEBRATION_MS + 5_000;
 
   useEffect(() => {
-    const onResize = () => setWindowW(window.innerWidth);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const id = setInterval(() => setNow(Date.now()), TICK_MS);
+    return () => clearInterval(id);
   }, []);
 
-  // Escala de vista previa para que la hoja completa quepa en el panel derecho
-  useLayoutEffect(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      setViewport({ width, height });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  useEffect(() => audioRef.current?.sync(target), [target, now]);
 
-  const panelMax = Math.max(PANEL_MIN, Math.floor(windowW / 2));
-  const panelW = Math.min(panelWidth, panelMax);
-  const geo = useMemo(() => getGeometry(settings.page, settings.exportDpi), [settings.page, settings.exportDpi]);
-  const { w, h } = geo.sheetPx;
-  const scale = Math.max(0.1, Math.min((viewport.width - 64) / w, (viewport.height - 64) / h));
+  // Con el sonido activado, evita que la pantalla se apague antes de medianoche.
+  useEffect(() => {
+    if (sound !== 'on' || !('wakeLock' in navigator)) return;
+    const keepAwake = () => {
+      if (document.visibilityState === 'visible') navigator.wakeLock.request('screen').catch(() => undefined);
+    };
+    keepAwake();
+    document.addEventListener('visibilitychange', keepAwake);
+    return () => document.removeEventListener('visibilitychange', keepAwake);
+  }, [sound]);
 
-  const onExport = async () => {
-    if (!sheetRef.current) return;
-    setExporting(true);
-    setMessage('');
-    // Espera un frame para que la interfaz muestre el estado "generando" antes de capturar
-    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  const enableSound = async () => {
+    if (audioRef.current) return;
+    setSound('loading');
     try {
-      const { width, height } = await exportSheetPng(sheetRef.current, {
-        exportPx: geo.exportPx,
-        dpi: geo.exportDpi,
-        backgroundColor: settings.pageBg,
-      });
-      setMessage(`✔ Exportado: ${width} × ${height} px a ${geo.exportDpi} DPI`);
+      audioRef.current = await createCountdownAudio();
+      setSound('on');
     } catch (err) {
       console.error(err);
-      setMessage('✖ Error al exportar. Revisa la consola.');
-    } finally {
-      setExporting(false);
+      setSound('error');
     }
   };
 
+  const startTest = async () => {
+    await enableSound();
+    setTestTarget(Date.now() + TEST_LEAD_MS);
+  };
+
+  const units = [
+    { label: 'días', value: remaining.days },
+    { label: 'horas', value: remaining.hours },
+    { label: 'minutos', value: remaining.minutes },
+    { label: 'segundos', value: remaining.seconds },
+  ];
+
   return (
-    <div className="flex h-full overflow-hidden">
-      <ControlPanel width={panelW} settings={settings} geo={geo} exporting={exporting} message={message} onSettings={setSettings} onExport={onExport} />
-      <PanelResizer width={panelW} min={PANEL_MIN} max={panelMax} onWidth={setPanelWidth} />
-      <main ref={viewportRef} className="flex min-w-0 flex-1 items-center justify-center overflow-hidden bg-[#2a2f3a]">
-        <div className="flex-none shadow-2xl" style={{ width: w * scale, height: h * scale }}>
-          <div style={{ width: w, height: h, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-            <Sheet ref={sheetRef} settings={settings} />
+    <main className="flex min-h-full flex-col items-center justify-between gap-8 p-6 text-center">
+      {celebrating && <Confetti />}
+      <header>
+        <p className="text-slate-400">Hora del sistema</p>
+        <p className="font-display text-3xl tabular-nums">
+          {new Date(now).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}
+        </p>
+        {testing && <p className="mt-2 rounded-full bg-rose-600 px-4 py-1 text-sm font-semibold text-white">Modo de prueba</p>}
+      </header>
+
+      {celebrating ? (
+        <h1 className="final-number font-display text-[min(13vw,22vh)] leading-tight font-bold text-amber-400">
+          ¡Feliz Año Nuevo {new Date(newYear).getFullYear()}!
+        </h1>
+      ) : final ? (
+        <p key={remaining.totalSeconds} className="final-number font-display text-[min(48vh,70vw)] leading-none font-bold text-amber-400">
+          {remaining.totalSeconds}
+        </p>
+      ) : (
+        <section>
+          <h1 className="mb-8 font-display text-4xl font-semibold">
+            Faltan para el {new Date(newYear).getFullYear()}
+          </h1>
+          <div className="grid grid-cols-2 gap-x-10 gap-y-6 sm:grid-cols-4">
+            {units.map(({ label, value }) => (
+              <div key={label}>
+                <p className="font-display text-7xl font-bold text-amber-400 tabular-nums md:text-9xl">{pad(value)}</p>
+                <p className="mt-2 text-slate-400">{label}</p>
+              </div>
+            ))}
           </div>
+        </section>
+      )}
+
+      <footer className="relative">
+        <div className="flex flex-wrap justify-center gap-3">
+          <Button primary={sound !== 'on'} disabled={sound === 'on' || sound === 'loading'} onClick={enableSound}>
+            {sound === 'on' ? <Volume2 size={20} /> : <VolumeX size={20} />}
+            {sound === 'on' ? 'Sonido activado' : sound === 'loading' ? 'Cargando…' : 'Activar sonido'}
+          </Button>
+          {testing ? (
+            <Button onClick={() => setTestTarget(null)}>
+              <Square size={20} /> Detener prueba
+            </Button>
+          ) : (
+            <Button disabled={!canTest || sound === 'loading'} onClick={startTest}>
+              <Play size={20} /> Probar
+            </Button>
+          )}
         </div>
-      </main>
-    </div>
+        <p role="status" className="mt-4 text-sm text-slate-400">
+          {sound === 'on'
+            ? 'Deja esta pestaña abierta y el equipo encendido.'
+            : sound === 'error'
+              ? '✖ No se pudo activar el sonido. Inténtalo de nuevo.'
+              : '⚠ Sin sonido: actívalo para oír la alarma y la voz.'}
+        </p>
+      </footer>
+    </main>
   );
 }
