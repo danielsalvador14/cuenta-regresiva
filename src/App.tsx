@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
-import { Play, Square, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { KeyRound, Play, Square, Volume2, VolumeX } from 'lucide-react';
 import Confetti from './components/Confetti';
 import { Button } from './components/ui';
 import { createCountdownAudio, type CountdownAudio } from './lib/audio';
 import { FINAL_SECONDS, getNewYear, getRemaining } from './lib/countdown';
+import { WrongPassphraseError } from './lib/privateVoice';
 
 const TICK_MS = 50;
 /** La prueba empieza un poco antes de los 10 segundos y deja ver el festejo. */
@@ -11,6 +12,8 @@ const TEST_LEAD_MS = 13_000;
 const TEST_CELEBRATION_MS = 10_000;
 
 type SoundState = 'off' | 'loading' | 'on' | 'error';
+/** Voz en uso: la generada, o la privada tras escribir su clave. */
+type VoiceState = 'generated' | 'unlocking' | 'private' | 'wrong' | 'error';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -18,6 +21,8 @@ export default function App() {
   const [now, setNow] = useState(() => Date.now());
   const [testTarget, setTestTarget] = useState<number | null>(null);
   const [sound, setSound] = useState<SoundState>('off');
+  const [voice, setVoice] = useState<VoiceState>('generated');
+  const [passphrase, setPassphrase] = useState('');
   const audioRef = useRef<CountdownAudio | null>(null);
 
   const newYear = getNewYear(now);
@@ -47,16 +52,34 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', keepAwake);
   }, [sound]);
 
+  /** Activa el sonido y, si hay una clave escrita, la voz privada. Sin clave usa la generada. */
   const enableSound = async () => {
-    if (audioRef.current) return;
-    setSound('loading');
-    try {
-      audioRef.current = await createCountdownAudio();
-      setSound('on');
-    } catch (err) {
-      console.error(err);
-      setSound('error');
+    if (!audioRef.current) {
+      setSound('loading');
+      try {
+        audioRef.current = await createCountdownAudio();
+        setSound('on');
+      } catch (err) {
+        console.error(err);
+        setSound('error');
+        return;
+      }
     }
+    if (voice === 'private' || !passphrase.trim()) return;
+    setVoice('unlocking');
+    try {
+      await audioRef.current.usePrivateVoice(passphrase);
+      setVoice('private');
+      setPassphrase('');
+    } catch (err) {
+      if (!(err instanceof WrongPassphraseError)) console.error(err);
+      setVoice(err instanceof WrongPassphraseError ? 'wrong' : 'error');
+    }
+  };
+
+  const onSubmitPassphrase = (event: FormEvent) => {
+    event.preventDefault();
+    void enableSound();
   };
 
   const startTest = async () => {
@@ -64,6 +87,7 @@ export default function App() {
     setTestTarget(Date.now() + TEST_LEAD_MS);
   };
 
+  const busy = sound === 'loading' || voice === 'unlocking';
   const units = [
     { label: 'días', value: remaining.days },
     { label: 'horas', value: remaining.hours },
@@ -108,7 +132,7 @@ export default function App() {
 
       <footer className="relative">
         <div className="flex flex-wrap justify-center gap-3">
-          <Button primary={sound !== 'on'} disabled={sound === 'on' || sound === 'loading'} onClick={enableSound}>
+          <Button primary={sound !== 'on'} disabled={sound === 'on' || busy} onClick={enableSound}>
             {sound === 'on' ? <Volume2 size={20} /> : <VolumeX size={20} />}
             {sound === 'on' ? 'Sonido activado' : sound === 'loading' ? 'Cargando…' : 'Activar sonido'}
           </Button>
@@ -117,14 +141,32 @@ export default function App() {
               <Square size={20} /> Detener prueba
             </Button>
           ) : (
-            <Button disabled={!canTest || sound === 'loading'} onClick={startTest}>
+            <Button disabled={!canTest || busy} onClick={startTest}>
               <Play size={20} /> Probar
             </Button>
           )}
         </div>
+        {voice !== 'private' && !final && !celebrating && (
+          <form onSubmit={onSubmitPassphrase} className="mt-4 flex flex-wrap justify-center gap-3">
+            <input
+              type="password"
+              autoComplete="current-password"
+              aria-label="Clave de la voz privada"
+              placeholder="Clave de voz (opcional)"
+              value={passphrase}
+              onChange={(event) => setPassphrase(event.target.value)}
+              className="w-60 rounded-full border border-slate-600 bg-slate-900 px-5 py-3 placeholder:text-slate-500"
+            />
+            <Button type="submit" disabled={busy || !passphrase.trim()}>
+              <KeyRound size={20} /> {voice === 'unlocking' ? 'Abriendo…' : 'Usar voz privada'}
+            </Button>
+          </form>
+        )}
+        {voice === 'wrong' && <p role="alert" className="mt-3 text-sm text-rose-400">✖ Clave incorrecta: se usará la voz generada.</p>}
+        {voice === 'error' && <p role="alert" className="mt-3 text-sm text-rose-400">✖ No se pudo abrir la voz privada: se usará la generada.</p>}
         <p role="status" className="mt-4 text-sm text-slate-400">
           {sound === 'on'
-            ? 'Deja esta pestaña abierta y el equipo encendido.'
+            ? `Voz ${voice === 'private' ? 'privada' : 'generada'}. Deja esta pestaña abierta y el equipo encendido.`
             : sound === 'error'
               ? '✖ No se pudo activar el sonido. Inténtalo de nuevo.'
               : '⚠ Sin sonido: actívalo para oír la alarma y la voz.'}
